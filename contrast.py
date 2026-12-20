@@ -6,6 +6,25 @@ def words(s):
  return {w.lower().removesuffix('s') for w in re.findall(r'[A-Za-z]{3,}',s)}-set('the and with from among study population systematic review analysis effect association meta mortality death morbidity outcome respiratory disease association risk factor maternal adult determinant health global other patient prevalence'.split())
 def pre(rows):
  tables=defaultdict(list)
+ locations=defaultdict(list)
+ for x in rows:
+  if x.get('multi'):continue
+  c=x['claim']
+  if '|' in c:
+   if re.search(r'[↑↓⇑⇓]|[+-]\s*significant',c) and re.search(r'\d',c):x['precheck']['方向与指标']=12
+   if re.search(r'\bn\s*=\s*\d{2,}',c,re.I) and re.search(r'\b(?:survey|questionnaire|respondents?|employees?|workers?|organizations?)\b',c,re.I):x['precheck']['调查配对与样本']=14
+   parts=[t.strip().lower() for t in c.split('|')]
+   for w in parts:
+    if w in ('usa','uk','pakistan','england','canada','india','italy','spain','sweden','iran','japan','france','south korea','brazil','china','korea','germany','turkey','australia','taiwan','bangladesh','egypt'):
+     locations[x['ref']].append((x,w))
+  elif not x['reference'].get('title'):
+   if re.search(r'[$€£]|\bUSD\b|wt\s*%|\bfactors? of \d',c,re.I):x['precheck']['无题名且含价格或倍数']=27
+   if re.search(r'\b(?:Fig(?:ure)?\.?|Table)\s*\d',c,re.I):x['precheck']['图示归属未明']=18
+ for group in locations.values():
+  if len({w for x,w in group})<2 or not any(re.search(r'\b'+w+r'\b',(x['reference'].get('title') or '').lower()) for x,w in group):continue
+  for x,w in group:
+   title=(x['reference'].get('title') or '').lower()
+   x['precheck']['同一来源多地']=22 if re.search(r'\b'+w+r'\b',title) else 45
  for x in rows:
   c=x['claim'];h=x['header'];p=x['precheck']
   if '|' not in c or x.get('multi'):continue
@@ -46,7 +65,19 @@ def pre(rows):
       y['precheck']['两行题名与对象交叉']=65
 def after(row):
  c=row['claim'];a=row.get('record',{}).get('abstractText') or ''
- if '|' not in c or not a:return {}
+ if '|' in c and re.search(r'\d+\s*[,、]\s*\d+.{0,25}[↑↓]',c.split('|')[-1]):
+  return {'多个区间共用方向箭头':20,**_other(row)}
+ if '调查配对与样本' in row.get('precheck',{}) and re.search(r'\bn\s*=\s*\d+',c,re.I) and re.search(r'\b(?:pairs?|matched|dyads?|paired|supervisors?|managers?)\b',a,re.I):
+  return {'配对调查样本':24,**_other(row)}
+ return _other(row)
+def _other(row):
+ c=row['claim'];a=row.get('record',{}).get('abstractText') or ''
+ if '|' not in c:
+  title=(row.get('record') or {}).get('title','') or ''
+  if a and title and ('无题名且含价格或倍数' in row.get('precheck',{}) or '图示归属未明' in row.get('precheck',{})) and not row['reference'].get('title') and len(words(c))>6 and not words(c)&words(title):
+   return {'书目无题名且补得题名主题不同':18}
+  return {}
+ if not a:return {}
  flags={}
  def decimals(t):
   return {Decimal(x) for x in re.findall(r'\b\d+\.\d+',t)}
