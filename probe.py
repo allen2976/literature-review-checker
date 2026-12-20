@@ -11,6 +11,30 @@ def content(p):
     if p.tag=='thead':return ' '.join(' '.join(p.itertext()).split())
     if p.tag=='tr':return ' | '.join(' '.join(''.join(e.itertext()).split()) for e in p)
     return ' '.join(''.join(p.itertext()).split())
+def areas_for_review(root):
+    # Detached JATS tables have the same evidential value as inline rows.
+    areas=root.findall('.//body')
+    known={id(t) for a in areas for t in a.iter('table')}
+    extra=ET.Element('detached')
+    for group in root.iter():
+        if group.tag not in ('floats-group','floats-wrap','app'):continue
+        for table in group.iter('table'):
+            if id(table) not in known:
+                extra.append(table)
+                known.add(id(table))
+    return areas+[extra]
+
+def ordered_nodes(root):
+    seen=set()
+    for area in areas_for_review(root):
+        nodes=[]
+        for e in area.iter():
+            if e.tag=='tr' or (area.tag!='detached' and e.tag=='p'):
+                if id(e) not in seen:
+                    nodes.append(e)
+                    seen.add(id(e))
+        yield area,nodes
+
 def select(raw,limit,expand=False):
     art,refs,_=parse(raw)
     root=ET.fromstring(raw)
@@ -23,9 +47,10 @@ def select(raw,limit,expand=False):
         y=txt(e.find('.//year'))
         if len(a)>2 and y and k in refs:aliases.setdefault((a,y),[]).append(k)
     rows=[]
-    for area in root.findall('.//body'):
+    offset=0
+    for area,nodes in ordered_nodes(root):
         tables={id(r):content(t.find('thead')) if t.find('thead') is not None else '' for t in area.iter('table') for r in t.iter('tr')}
-        for i,p in enumerate(e for e in area.iter() if e.tag in ('tr','p')):
+        for i,p in enumerate(nodes,offset):
             if p.tag=='p' and p.find('.//table') is not None:continue
             s=content(p)
             if not s:continue
@@ -62,6 +87,7 @@ def select(raw,limit,expand=False):
                 from deep import rank
                 score=rank(segment,table,direct,r,score)
                 rows.append(dict(at=i+1,ref=k,multi=len(direct)>1,claim=segment,header=tables.get(id(p),''),basis='xref' if direct else '候选姓氏年份',risk=[x for x,_ in cue],score=score,reference=r))
+        offset+=len(nodes)
     chosen=[];seen=set()
     def attribution(v):
         q=v['claim'];title=v['reference']['title']

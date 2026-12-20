@@ -2,7 +2,7 @@
 import json,sys,re
 from pathlib import Path
 import xml.etree.ElementTree as ET
-from probe import content
+from probe import content,ordered_nodes
 def norm(s):return ' '.join(s.split())
 def table_anchor(root,e,r):
     from urllib.parse import urlsplit
@@ -24,7 +24,7 @@ def table_anchor(root,e,r):
 def check(raw,r):
     root=ET.fromstring(raw)
     for e in root.iter():e.tag=e.tag.split('}')[-1]
-    items=[e for e in root.find('body').iter() if e.tag in ('p','tr')]
+    items=[e for area,nodes in ordered_nodes(root) for e in nodes]
     at=r['at']
     if type(at)!=int or not 1<=at<=len(items):return '位置越界'
     e=items[at-1]

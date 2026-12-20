@@ -4,6 +4,7 @@ from pathlib import Path
 from collections import defaultdict
 from second import link_risk,priority,norm
 from units import quantities
+from risk import hints,extra,rearrange
 def signals(r):
  s=r['claim'];d=r['reference'];title=d.get('title','')
  h=r.get('header','');z={}
@@ -33,6 +34,7 @@ def signals(r):
  elif re.search(r'\b(?:only|first|all|never|no evidence|strongest)\b',s,re.I):z['范围']=4
  if r.get('multi'):z['多引文']=-9
  if d.get('pmid') or d.get('pmcid'):z['可检索']=4
+ z.update(hints(r))
  return z
 def shortlist(rows,first,n):
  if n<1:return []
@@ -47,8 +49,9 @@ def shortlist(rows,first,n):
   if x['ref'] in seen or any(y['at']==x['at'] for y in result):continue
   if not (x['reference'].get('pmid') or x['reference'].get('pmcid')) and sum(x['precheck'].values())<28:continue
   seen.add(x['ref']);result.append(x)
+ result=rearrange(rows,result,n)
  for x in result:
-  x['other_occurrences']=[dict(at=v['at'],claim=v['claim'],header=v['header'],multi=v.get('multi',False)) for v in byref[x['ref']] if v['at']!=x['at']]
+  x['other_occurrences']=[dict(at=v['at'],claim=v['claim'],header=v['header'],multi=v.get('multi',False),precheck=dict(v['precheck'])) for v in byref[x['ref']] if v['at']!=x['at']]
  return result
 def after(r):
  z=dict(r.get('precheck',signals(r)))
@@ -82,8 +85,13 @@ def after(r):
    counts=re.findall(r'\b(\d+)\s*(?:studies|trials|RCTs)',a,re.I)
    if counts and not set(counts)&set(re.findall(r'\b\d+\b',re.sub(r'\[\d+\]','',s))):z['汇总项数']=12
  if r['reference'].get('pmcid') or (r.get('record') or {}).get('pmcid'):z['可能有全文']=4
+ z.update(extra(r))
  return z
 def decide(pool,n):
+ for item in pool:
+  if item.get('record'):
+   item['record']=dict(item['record'],abstractText=(item['record'].get('abstractText') or '')[:1400])
+   item.pop('compare',None)
  for i,x in enumerate(pool):
   x['initial']=i<n
   x['review_signals']=after(x)
@@ -94,14 +102,14 @@ def decide(pool,n):
   for other in x.get('other_occurrences',[]):
    if '|' not in other['claim'] or other.get('multi'):continue
    item=dict(x,**other)
-   item['precheck']=signals(item)
+   item['precheck']=other.get('precheck') or signals(item)
    z=after(item)
    if urgency(z)>best:
     focus=other
     x['review_signals']=z
     best=urgency(z)
   if focus:
-   old={k:x.get(k) for k in ['claim','at','header','multi']}
+   old={k:x.get(k) for k in ['claim','at','header','multi','precheck']}
    x['other_occurrences'].remove(focus)
    x['other_occurrences'].append(old)
    x.update(focus)
