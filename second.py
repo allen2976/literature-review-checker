@@ -60,11 +60,36 @@ def build(rows,base):
   else:lines=[r.get('record',{}).get('abstractText') or '']
   cards.append(focus(r,lines))
  return cards
+def check_statistic(row,decision):
+ """Prevent changing a matching median vector to means or vice versa."""
+ if decision.get('verdict')!='错引':return
+ abstract=(row.get('record') or {}).get('abstractText') or ''
+ field=decision.get('checked') or decision.get('target') or ''
+ if '|' not in field or not abstract:return
+ from decimal import Decimal
+ from collections import Counter
+ def fractions(s):
+  for number,percent in re.findall(r'(?<![\w.])(\d+(?:\.\d+)?)\s*(%?)',s):
+   value=Decimal(number)/(100 if percent else 1)
+   if 0<value<1:yield value
+ values=Counter(fractions(field))
+ if len(values)<2:return
+ edit=decision.get('fix','')+' '+decision.get('actual','')
+ types=(r'\bmedian\b|中位数',r'\bmean\b|平均|均值')
+ for source,other in (types,types[::-1]):
+  if not re.search(other,edit,re.I):continue
+  if re.search(other,row.get('header',''),re.I) and not re.search(source,row.get('header',''),re.I):continue
+  clean=re.sub(r'\bvs\.', 'vs', abstract, flags=re.I)
+  for text in re.split(r'(?<=[.!?])\s+|[。；;]',clean):
+   if re.search(source,text,re.I) and not re.search(other,text,re.I) and not values-Counter(fractions(text)):
+    raise ValueError(str(row['ref'])+' 原数列与摘要另一统计口径相符。核实表头、对象和均值/中位数，不能直接替换。未能区分时保留原数并标待核。')
+
 def guard(rows,decisions,base):
  byref={r['ref']:r for r in rows}
  if len(rows)!=len(decisions) or set(byref)!={x['ref'] for x in decisions}:raise ValueError('逐项填写，不能遗漏或重复')
  for x in decisions:
   r=byref[x['ref']]
+  check_statistic(r,x)
   if not r.get('paper'):
    require(r,[] if r.get('retrieval') in ('标识冲突','题名冲突') else [r.get('record',{}).get('abstractText') or ''],x)
    continue
