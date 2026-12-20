@@ -1,3 +1,4 @@
+from resolve import routes,verify
 from checks import checklist,require
 """Build a field-specific second reading from verified text. No automatic verdicts."""
 from pathlib import Path
@@ -48,7 +49,7 @@ def focus(row,lines):
   return dict(target=field,read=result)
  sliced=[locate(f) for f in fields if len(f)>1]
  from units import alerts
- return dict(checks=checklist(row,lines),signals=alerts(row,lines),ref=row['ref'],at=row['at'],claim=claim,header=head,fields=sliced,quantitative=probe_terms(claim,lines)['comparisons'],link_warning=bool(link_risk(row)),retrieval=row.get('retrieval'),paper=row.get('paper'))
+ return dict(routes=routes(row,lines),checks=checklist(row,lines),signals=alerts(row,lines),ref=row['ref'],at=row['at'],claim=claim,header=head,fields=sliced,quantitative=probe_terms(claim,lines)['comparisons'],link_warning=bool(link_risk(row)),retrieval=row.get('retrieval'),paper=row.get('paper'))
 def build(rows,base):
  cards=[]
  for r in rows:
@@ -91,9 +92,11 @@ def guard(rows,decisions,base):
   r=byref[x['ref']]
   check_statistic(r,x)
   if not r.get('paper'):
+   verify(r,x,[] if r.get('retrieval') in ('标识冲突','题名冲突') else [r.get('record',{}).get('abstractText') or ''])
    require(r,[] if r.get('retrieval') in ('标识冲突','题名冲突') else [r.get('record',{}).get('abstractText') or ''],x)
    continue
   lines=(base/r['paper']).read_text('utf8').splitlines()
+  verify(r,x,lines)
   require(r,lines,x)
   if not x.get('checked') or x['checked'] not in x['claim']:raise ValueError('指出核查原句中的具体字段')
   if not x.get('actual') or not x.get('lines') or not all(type(i)==int and 1<=i<=len(lines) for i in x['lines']):raise ValueError('记录原文实际对象与有效行号')

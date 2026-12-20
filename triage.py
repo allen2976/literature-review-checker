@@ -43,6 +43,8 @@ def shortlist(rows,first,n):
  for x in rows:byref[x['ref']].append(x)
  for x in rows:
   x['precheck']=signals(x)
+ import contrast
+ contrast.pre(rows)
  candidates=sorted(rows,key=lambda x:-(sum(x['precheck'].values())+min(32,x['score'])*.28))
  for x in candidates:
   if len(result)>=2*n:break
@@ -86,6 +88,10 @@ def after(r):
    if counts and not set(counts)&set(re.findall(r'\b\d+\b',re.sub(r'\[\d+\]','',s))):z['汇总项数']=12
  if r['reference'].get('pmcid') or (r.get('record') or {}).get('pmcid'):z['可能有全文']=4
  z.update(extra(r))
+ from resolve import signals as clarity
+ z.update(clarity(r))
+ import contrast
+ z.update(contrast.after(r))
  return z
 def decide(pool,n):
  for item in pool:

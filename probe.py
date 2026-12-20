@@ -205,7 +205,8 @@ def main():
     for d,pool in jobs.items():
         for x in pool:
             if x.get('record'):
-                x['record']['abstractText']=(x['record'].get('abstractText') or '')[:1800]
+                from excerpt import preview
+                x['record']['abstractText']=preview(x['record'].get('abstractText') or '',x['claim'])
                 x.pop('compare',None)
         jobs[d]=decide(pool,a.top)
         lock(pool,jobs[d],d/'阅读锁.json')
