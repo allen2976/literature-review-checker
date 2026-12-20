@@ -30,7 +30,7 @@ def hints(r):
  if has('maximum|capacity|removal|efficiency|uptake',h) and '%' in c and has(r'mg|mmol',c):d['百分数与量纲混列']=13
  if has(r'\b(?:uptake|adsorption|removal)\b',h) and has(r'\b(?:root|shoot|desorption|regeneration|release)\w*',c):d['部位或过程']=7
  return d
-def rearrange(rows,backup,n):
+def rearrange(rows,backup,n,guarded=lambda z:False):
  if n<2:return backup[:n]
  # Compare repeated table cells locally before spending an abstract slot.
  groups=defaultdict(list)
@@ -71,8 +71,8 @@ def rearrange(rows,backup,n):
      score-=2
      if set(y['precheck'])==set(x['precheck']):score-=3
    return score
-  item=max(pool,key=val);pool.remove(item)
-  if len(out)==n-1 and val(item)<26:
+  item=max(pool,key=lambda v:(bool(guarded(v[1]['precheck'])),val(v)));pool.remove(item)
+  if len(out)==n-1 and val(item)<26 and not guarded(item[1]['precheck']):
    if len(backup)>=n:add(backup[n-1])
   if len(out)<2*n:add(item[1])
  for x in backup:

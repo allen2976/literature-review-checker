@@ -35,14 +35,32 @@ def signals(r):
  if r.get('multi'):z['多引文']=-9
  if d.get('pmid') or d.get('pmcid'):z['可检索']=4
  z.update(hints(r))
+ # Unstructured references may carry a compound surname without a tagged author.
+ if z.get('署名需核')==35 and not d.get('first_author') and '|' in s:
+  label=re.match(r"([\w’'-]+(?:\s+[\w’'-]+){1,3})\s+et\s+al\b",s,re.I)
+  if label and re.match(re.escape(label[1])+r'[\s,]',d.get('citation') or '',re.I):
+   z['署名需核']=6
+ if not r.get('multi') and '|' in s and re.search(r'\b(?:country|location|population|sample|participants?)\b',h,re.I):
+  if re.search(r'\bn\s*=\s*\d{2,}',s,re.I) and sites(s):z['样本与地点同列']=5
  return z
+def sites(s):
+ s=re.sub('united states(?: of america)?','usa',s.lower()).replace('united kingdom','uk')
+ return set(re.findall(r'\b(?:china|india|japan|canada|australia|brazil|germany|uk|usa|iran|sweden|spain|korea|italy|france|taiwan|turkey|pakistan|bangladesh|nigeria|egypt|netherlands|portugal|norway|finland|denmark|switzerland|poland|indonesia|malaysia|mexico|thailand|vietnam)\b',s))
+def guarded(z):
+ # A specific discrepancy survives generic evidence-density bonuses.
+ return sorted(k for k in (
+  '相关分析与组内效应','均值写成区间','基线对照与干预分组','近似百分数不同时间','检索晚于发表','表中作者不同','多臂试验归属','多比较共用效应量','处理工艺区别','同一来源多地','两行题名与对象交叉','来源地域','区间范围','设计或对象交叉',
+  '同数异指标','同点估计但区间部分不合','数字相同单位不同','研究地点待比对',
+  '百分比与标准化效应量','样本相同地点缺口','配对调查样本','多个区间共用方向箭头',
+  '书目无题名且补得题名主题不同') if z.get(k,0)>0)
 def shortlist(rows,first,n):
  if n<1:return []
  result=list(first[:n]);seen={x['ref'] for x in result}
  byref=defaultdict(list)
  for x in rows:byref[x['ref']].append(x)
  for x in rows:
-  x['precheck']=signals(x)
+  import attribution
+  x['precheck']=dict(signals(x),**attribution.before(x))
  import contrast
  contrast.pre(rows)
  candidates=sorted(rows,key=lambda x:-(sum(x['precheck'].values())+min(32,x['score'])*.28))
@@ -51,7 +69,18 @@ def shortlist(rows,first,n):
   if x['ref'] in seen or any(y['at']==x['at'] for y in result):continue
   if not (x['reference'].get('pmid') or x['reference'].get('pmcid')) and sum(x['precheck'].values())<28:continue
   seen.add(x['ref']);result.append(x)
- result=rearrange(rows,result,n)
+ result=rearrange(rows,result,n,guarded)
+ # If multiple independent attribution conflicts share a table, promote one
+ # reserve before abstract review. Never displace a protected initial source.
+ urgent=[r for r in result if '表中作者不同' in r['precheck']]
+ if len(urgent)>1:
+  outer=[r for r in urgent if r in result[n:]]
+  weak=[r for r in result[:n] if not guarded(r['precheck'])]
+  if outer and weak:
+   a=result.index(min(weak,key=lambda r:sum(r['precheck'].values())+r['score']*.22))
+   b=result.index(outer[0])
+   if result[a].get('header')==result[b].get('header'):
+    result[a],result[b]=result[b],result[a]
  for x in result:
   x['other_occurrences']=[dict(at=v['at'],claim=v['claim'],header=v['header'],multi=v.get('multi',False),precheck=dict(v['precheck'])) for v in byref[x['ref']] if v['at']!=x['at']]
  return result
@@ -92,6 +121,13 @@ def after(r):
  z.update(clarity(r))
  import contrast
  z.update(contrast.after(r))
+ import attribution
+ z.update(attribution.after(r))
+ if a and '|' in s and not r.get('multi') and sites(s):
+  m=re.search(r'\bn\s*=\s*(\d{2,}(?:,\d{3})*)\b',s,re.I)
+  if m and re.search(r'(?<!\d)'+m[1].replace(',','')+r'(?!\d)',re.sub(r'(?<=\d),(?=\d{3}\b)','',a)):
+   if sites(a) and sites(s).isdisjoint(sites(a)):z['研究地点待比对']=18
+   elif not sites(a) and '可能有全文' in z:z['样本相同地点缺口']=8
  return z
 def decide(pool,n):
  for item in pool:
@@ -102,7 +138,7 @@ def decide(pool,n):
   x['initial']=i<n
   x['review_signals']=after(x)
   def urgency(z):
-   return sum(z.values())+20*int('物种名待核' in z and '对象未对齐' in z)
+   return (bool(guarded(z)),sum(z.values())+20*int('物种名待核' in z and '对象未对齐' in z))
   best=urgency(x['review_signals'])
   focus=None
   for other in x.get('other_occurrences',[]):
@@ -121,6 +157,7 @@ def decide(pool,n):
    x.update(focus)
   if '物种名待核' in x['review_signals'] and '对象未对齐' in x['review_signals']:x['review_signals']['属名分歧']=20
   x['review_score']=sum(x['review_signals'].values())+min(x['score'],35)*.22+int(i<n)*8
+  x['protect']=guarded(x['review_signals'])
  left=list(pool);out=[]
  while left and len(out)<n:
   def score(x):
@@ -130,8 +167,14 @@ def decide(pool,n):
     elif p.get('header') and p['header']==x.get('header'):penalty+=3
    return x['review_score']-penalty
   eligible=[x for x in left if x['initial'] or sum(not y['initial'] for y in out)<max(1,n//2)]
-  best=max(eligible,key=score);out.append(best);left.remove(best)
- for x in pool:x['selected']=x in out
+  if not eligible:break
+  best=max(eligible,key=lambda x:(bool(x['protect']),x['initial'] if x['protect'] else False,score(x)))
+  out.append(best);left.remove(best)
+ from replace_guard import refine
+ out=refine(pool,out)
+ for x in pool:
+  x['selected']=x in out
+  x['selection_reason']=('保留具体风险' if x['protect'] else '按综合分入选') if x in out else ('受补查名额或更高风险限制' if x['protect'] else '未进深查')
  return out
 def lock(pool,chosen,p):
  p=Path(p);keys=[x['ref'] for x in chosen]

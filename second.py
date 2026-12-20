@@ -59,7 +59,10 @@ def build(rows,base):
    lines=p.read_text('utf8').splitlines()
   elif r.get('retrieval') in ('标识冲突','题名冲突'):lines=[]
   else:lines=[r.get('record',{}).get('abstractText') or '']
-  cards.append(focus(r,lines))
+  from field_locator import table_index
+  card=focus(r,lines)
+  card['table_index']=table_index(r,base,lines)
+  cards.append(card)
  return cards
 def check_statistic(row,decision):
  """Prevent changing a matching median vector to means or vice versa."""
